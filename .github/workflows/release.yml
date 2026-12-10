@@ -105,7 +105,32 @@ jobs:
             ghcr.io/nashcom/nshgeoip:${{ env.VERSION }}
             ghcr.io/nashcom/nshgeoip:latest
           push: true
+          sbom: true
+          provenance: mode=max
           cache-from: |
             type=gha,scope=amd64
             type=gha,scope=arm64
           cache-to: type=gha,mode=max
+
+      # The binaries are downloadable on their own, so their SBOMs are release
+      # assets too. Taken from the pushed image; the check fails the run if
+      # nshgeoip or the statically linked libraries are missing.
+      - name: Export SBOMs
+        run: |
+          for arch in amd64 arm64; do
+            SBOM="dist/nshgeoip-$VERSION-$arch.spdx.json"
+            docker buildx imagetools inspect "ghcr.io/nashcom/nshgeoip:$VERSION" \
+              --format "{{ json (index .SBOM \"linux/$arch\").SPDX }}" > "$SBOM"
+            for name in nshgeoip libmaxminddb-static; do
+              jq -e --arg name "$name" 'any(.packages[]; .name == $name)' "$SBOM" >/dev/null ||
+                { echo "::error::$name missing in the $arch SBOM"; exit 1; }
+            done
+          done
+
+      - name: Upload SBOMs
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist/*.spdx.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

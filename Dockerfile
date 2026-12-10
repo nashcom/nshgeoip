@@ -18,13 +18,16 @@ WORKDIR /src
 COPY Makefile ./
 COPY src ./src
 COPY docker ./docker
-RUN ./docker/compile_alpine_static.sh
+RUN LINKMAP=/tmp/link.map ./docker/compile_alpine_static.sh
+RUN sh ./docker/record_linked_packages.sh /tmp/link.map /image-sbom
 
 RUN mkdir /image-tmp
 
 FROM scratch AS runtime
 
 COPY --from=build /src/nshgeoip /nshgeoip
+# Package records of the statically linked libraries, read by SBOM scanners
+COPY --from=build /image-sbom /
 COPY --from=build --chmod=1777 /image-tmp /tmp
 COPY --from=build --chown=1000:1000 --chmod=0755 /image-tmp /run
 

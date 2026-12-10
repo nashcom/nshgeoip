@@ -125,6 +125,24 @@ not inline in the Dockerfile.
 A static musl binary has no runtime dependency on `libmaxminddb` (or glibc) being installed at all, which is what
 makes a `scratch` runtime possible in the first place.
 
+The libraries are still part of the binary, so the image records them for SBOM scanners:
+[docker/record_linked_packages.sh](docker/record_linked_packages.sh) reads the linker map and copies the apk database
+entries of the packages which were linked (plus `/etc/os-release`) into the image. A release attaches an SPDX SBOM to
+the image in GHCR and uploads one per architecture next to the binaries (`nshgeoip-<version>-<arch>.spdx.json`).
+nshgeoip itself is declared in `/usr/share/sbom/nshgeoip.cdx.json`, with the version from `src/version.h`.
+
+To check the SBOM locally, without pushing anything, run these in the project folder. The result is
+`sbom-test/sbom.spdx.json`, next to the files of the image. Delete the folder afterwards.
+
+```bash
+docker buildx create --name sbom --driver docker-container
+docker buildx build --builder sbom --sbom=true --output type=local,dest=./sbom-test .
+```
+
+The separate builder is needed because Docker's default `docker` driver cannot create attestations, unless the
+containerd image store is turned on. It fails with `Attestation is not supported for the docker driver`. The first
+command is needed only once, and `docker buildx rm sbom` removes the builder again.
+
 A bare scratch image has no `/tmp` or `/run` at all until something creates them, and no shell in the runtime stage
 to run `mkdir` -- so both are pre-created empty in the Alpine build stage and `COPY`'d in with explicit permissions
 (`--chmod`/`--chown` set at copy time, not relied on from the source directory, since plain `COPY` doesn't reliably

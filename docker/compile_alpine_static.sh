@@ -79,7 +79,9 @@ echo "==> linking static binary -> $OUT"
 # this isn't discarding something a debugger would otherwise use.
 # -Wl,--gc-sections: the actual dead-code removal -ffunction-sections/
 # -fdata-sections (in $CXXFLAGS) made possible.
-g++ $CXXFLAGS -static -s -Wl,--gc-sections -o "$OUT" \
+# LINKMAP=<file> additionally writes the linker map, which the Dockerfile uses
+# to record the linked packages (see record_linked_packages.sh).
+g++ $CXXFLAGS -static -s -Wl,--gc-sections ${LINKMAP:+-Wl,-Map="$LINKMAP"} -o "$OUT" \
     $OBJS \
     "$SCRIPT_DIR/fortify_shim.o" \
     -lmaxminddb -lssp_nonshared
