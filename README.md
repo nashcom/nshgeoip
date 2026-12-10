@@ -143,6 +143,22 @@ The separate builder is needed because Docker's default `docker` driver cannot c
 containerd image store is turned on. It fails with `Attestation is not supported for the docker driver`. The first
 command is needed only once, and `docker buildx rm sbom` removes the builder again.
 
+#### Verifying signatures
+
+Releases from 0.9.3 on are signed in the release workflow (GitHub artifact attestations, keyless via Sigstore). With
+the [GitHub CLI](https://cli.github.com/), signed in to GitHub, replace `<version>` and run:
+
+```bash
+# the binary was built by this repository's workflow
+gh attestation verify nshgeoip-<version>-amd64 --repo nashcom/nshgeoip
+
+# its SBOM was signed for exactly this binary
+gh attestation verify nshgeoip-<version>-amd64 --repo nashcom/nshgeoip --predicate-type https://spdx.dev/Document/v2.3
+
+# the container image
+gh attestation verify oci://ghcr.io/nashcom/nshgeoip:<version> --repo nashcom/nshgeoip
+```
+
 A bare scratch image has no `/tmp` or `/run` at all until something creates them, and no shell in the runtime stage
 to run `mkdir` -- so both are pre-created empty in the Alpine build stage and `COPY`'d in with explicit permissions
 (`--chmod`/`--chown` set at copy time, not relied on from the source directory, since plain `COPY` doesn't reliably

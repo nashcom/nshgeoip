@@ -12,6 +12,8 @@ jobs:
     permissions:
       contents: write  # Required to upload release assets
       packages: write  # Required to push the image to GHCR
+      id-token: write      # Identity token for keyless signing (Sigstore)
+      attestations: write  # Required to store the signed attestations
 
     steps:
       - name: Checkout code
@@ -76,6 +78,15 @@ jobs:
             sha256sum "$f" > "$f.sha256"
           done
 
+      # Signed build provenance, before the upload: if signing fails, no
+      # unsigned binaries are published
+      - name: Sign binaries
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/nshgeoip-${{ env.VERSION }}-amd64
+            dist/nshgeoip-${{ env.VERSION }}-arm64
+
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v3
         with:
@@ -97,6 +108,7 @@ jobs:
       # architecture automatically on either platform. Reuses both single-
       # arch caches from above rather than recompiling from scratch.
       - name: Push multi-arch image to GHCR
+        id: push
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -112,6 +124,14 @@ jobs:
             type=gha,scope=arm64
           cache-to: type=gha,mode=max
 
+      - name: Sign image
+        uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/nashcom/nshgeoip
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
       # The binaries are downloadable on their own, so their SBOMs are release
       # assets too. Taken from the pushed image; the check fails the run if
       # nshgeoip or the statically linked libraries are missing.
@@ -125,7 +145,27 @@ jobs:
               jq -e --arg name "$name" 'any(.packages[]; .name == $name)' "$SBOM" >/dev/null ||
                 { echo "::error::$name missing in the $arch SBOM"; exit 1; }
             done
+
+            # The SBOM comes from the pushed image. Make sure its binary is the
+            # one being released, before the two are signed as belonging together
+            CID=$(docker create --platform "linux/$arch" "ghcr.io/nashcom/nshgeoip:$VERSION")
+            docker cp "$CID:/nshgeoip" pushed-binary
+            docker rm "$CID" >/dev/null
+            cmp pushed-binary "dist/nshgeoip-$VERSION-$arch" ||
+              { echo "::error::$arch binary in the image differs from the release file"; exit 1; }
           done
+
+      - name: Sign amd64 SBOM
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/nshgeoip-${{ env.VERSION }}-amd64
+          sbom-path: dist/nshgeoip-${{ env.VERSION }}-amd64.spdx.json
+
+      - name: Sign arm64 SBOM
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/nshgeoip-${{ env.VERSION }}-arm64
+          sbom-path: dist/nshgeoip-${{ env.VERSION }}-arm64.spdx.json
 
       - name: Upload SBOMs
         uses: softprops/action-gh-release@v3
